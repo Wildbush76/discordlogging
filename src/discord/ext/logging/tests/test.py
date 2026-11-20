@@ -50,13 +50,23 @@ async def _main():
     await bot.wait_until_ready()
 
     test_logs(logger)
+    await asyncio.sleep(1)
+
     logger.info("RAPID TEST")
     for i in range(5):
         logger.info(f"RAPID -> {i}")
 
+    await asyncio.sleep(1)
     logger.info("LENGTH TEST")
-    logger = logging.getLogger("B" * 500)
-    logger.info("LENGTH TEST! " + "A" * 10000)
+
+    length_test_logger = logging.getLogger("B" * 500)
+    length_test_logger.info("LENGTH TEST! " + "A" * 10000)
+
+    await asyncio.sleep(1)
+
+    logger.info("TESTING INTERNAL LOGGER")
+    discord_handler._logger.error("DISCORD HANDLER ERROR")
+    await asyncio.sleep(1)
 
     logger.info("TEST DONE")
     await task

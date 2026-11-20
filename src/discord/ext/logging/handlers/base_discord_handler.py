@@ -21,7 +21,7 @@ class BaseDiscordHandler(Handler, ABC):
         self._ready = asyncio.Event()
         self._client: Bot = client
         self._logger = LoggerAdapter(
-            getLogger(self.__class__.__name__), {self.DONT_SEND, True}
+            getLogger(self.__class__.__name__), {self.DONT_SEND: True}
         )
         self.__channel: Messageable | None = None
         client.add_listener(self.__setup, "on_ready")
@@ -50,7 +50,7 @@ class BaseDiscordHandler(Handler, ABC):
 
     @override
     def emit(self, record: LogRecord) -> None:
-        if hasattr(record, "dont_send") and record.dont_send:
+        if hasattr(record, self.DONT_SEND) and getattr(record, self.DONT_SEND):
             return
         asyncio.create_task(self._send_record(record))
 
