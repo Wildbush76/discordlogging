@@ -1,6 +1,6 @@
 import asyncio
 from abc import ABC, abstractmethod
-from logging import Handler, LogRecord, getLogger
+from logging import Handler, LoggerAdapter, LogRecord, getLogger
 from typing import Final, override
 
 from discord.abc import Messageable
@@ -14,12 +14,15 @@ from discord import Embed
 class BaseDiscordHandler(Handler, ABC):
     MAX_DESCRIPTION_LENGTH: Final[int] = 4096
     MAX_TITLE_LENGTH: Final[int] = 256
+    DONT_SEND = "dont_send"
 
     def __init__(self, client: Bot, level: int = 0):
         super().__init__(level=0)
         self._ready = asyncio.Event()
         self._client: Bot = client
-        self._logger = getLogger(self.__class__.__name__)
+        self._logger = LoggerAdapter(
+            getLogger(self.__class__.__name__), {self.DONT_SEND, True}
+        )
         self.__channel: Messageable | None = None
         client.add_listener(self.__setup, "on_ready")
 
@@ -37,10 +40,18 @@ class BaseDiscordHandler(Handler, ABC):
     @limits(calls=1, period=1)
     async def _send_message(self, embed: Embed):
         self._logger.debug(f"Sending message! {embed.description}")
-        await self.__channel.send(embed=embed)
+        try:
+            await self.__channel.send(embed=embed)
+        except discord.HTTPException as httpException:
+            self._logger.error(
+                "Failed to send message!",
+                exc_info=httpException,
+            )
 
     @override
     def emit(self, record: LogRecord) -> None:
+        if hasattr(record, "dont_send") and record.dont_send:
+            return
         asyncio.create_task(self._send_record(record))
 
     async def info(self, title: str, message: str):
@@ -71,13 +82,13 @@ class BaseDiscordHandler(Handler, ABC):
         title = f"{record.name}:{record.levelname}"
         description = record.message
 
-        if len(description) > self.MAX_DESCRIPTION_LENGTH:
+        if len(description) >= self.MAX_DESCRIPTION_LENGTH:
             await self.warning(
                 self.__class__.__name__, " Message description too long, truncating"
             )
             description = description[0 : self.MAX_DESCRIPTION_LENGTH]
 
-        if len(title) > self.MAX_TITLE_LENGTH:
+        if len(title) >= self.MAX_TITLE_LENGTH:
             await self.warning(
                 self.__class__.__name__, "Message title too long, truncating"
             )
