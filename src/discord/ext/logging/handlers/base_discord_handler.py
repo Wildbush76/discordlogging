@@ -3,6 +3,7 @@ from abc import ABC, abstractmethod
 from logging import Handler, LoggerAdapter, LogRecord, getLogger
 from typing import Final, override
 
+from aiohttp import ClientError
 from discord.abc import Messageable
 from discord.ext.commands import Bot
 from ratelimit import limits, sleep_and_retry
@@ -15,6 +16,7 @@ class BaseDiscordHandler(Handler, ABC):
     MAX_DESCRIPTION_LENGTH: Final[int] = 4096
     MAX_TITLE_LENGTH: Final[int] = 256
     DONT_SEND = "dont_send"
+    MAX_RETRY = 10
 
     def __init__(self, client: Bot, level: int = 0):
         super().__init__(level=0)
@@ -38,15 +40,26 @@ class BaseDiscordHandler(Handler, ABC):
 
     @sleep_and_retry
     @limits(calls=1, period=1)
-    async def _send_message(self, embed: Embed):
-        self._logger.debug(f"Sending message! {embed.description}")
+    async def _send_message(self, embed: Embed, retries: int = 0):
+        if retries > 0:
+            self._logger.debug(
+                f"Trying sending message {embed.title} - retry #{retries}"
+            )
+
+        if retries >= self.MAX_RETRY:
+            self._logger.error("Max retries reached, failed to send message")
+            return
+
         try:
             await self.__channel.send(embed=embed)
-        except discord.HTTPException as httpException:
+            self._logger.debug(f"Sent message! {embed.description}")
+        except (discord.HTTPException, ClientError) as http_exception:
             self._logger.error(
-                "Failed to send message!",
-                exc_info=httpException,
+                "Failed to send message! retrying in 10 seconds",
+                exc_info=http_exception,
             )
+            await asyncio.sleep(10)  # try again in 10 seconds
+            self._send_message(embed, retries + 1)
 
     @override
     def emit(self, record: LogRecord) -> None:
